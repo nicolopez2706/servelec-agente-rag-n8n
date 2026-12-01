@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Asistente documental SERVELEC</title>
+<style>
+  body { font-family: system-ui, Arial, sans-serif; max-width: 640px; margin: 0 auto; padding: 16px; background: #f4f6f8; color: #1d2733; }
+  h1 { font-size: 1.3rem; }
+  fieldset { border: 1px solid #ccd5de; border-radius: 8px; margin-bottom: 12px; }
+  label { display: block; margin: 8px 0 2px; font-size: .85rem; }
+  input, textarea { width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid #b8c4d0; border-radius: 6px; font: inherit; }
+  button { margin-top: 8px; padding: 10px 18px; border: 0; border-radius: 6px; background: #1f4e78; color: #fff; font: inherit; }
+  button:disabled { opacity: .5; }
+  .msg { background: #fff; border-radius: 8px; padding: 10px 12px; margin: 8px 0; white-space: pre-wrap; }
+  .yo { background: #dcebf7; margin-left: 48px; }
+  .meta { font-size: .75rem; color: #5b6b7b; margin-top: 6px; }
+</style>
+</head>
+<body>
+<h1>Asistente documental SERVELEC</h1>
+<fieldset>
+  <legend>Conexión y datos</legend>
+  <label for="url">URL del webhook</label>
+  <input id="url" value="http://localhost:5678/webhook/servelec-asistente">
+  <label for="key">API Key (header X-API-KEY)</label>
+  <input id="key" type="password" autocomplete="off">
+  <label for="usuario">Nombre</label>
+  <input id="usuario">
+  <label for="email">Correo</label>
+  <input id="email" type="email">
+</fieldset>
+<div id="chat" aria-live="polite"></div>
+<form id="form">
+  <label for="mensaje">Tu consulta</label>
+  <textarea id="mensaje" rows="3" maxlength="1500" required></textarea>
+  <button id="enviar">Enviar</button>
+</form>
+<script>
+const $ = id => document.getElementById(id);
+const sessionId = 'web-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+function agregar(texto, clase, meta) {
+  const d = document.createElement('div');
+  d.className = 'msg ' + (clase || '');
+  d.textContent = texto;
+  if (meta) { const m = document.createElement('div'); m.className = 'meta'; m.textContent = meta; d.appendChild(m); }
+  $('chat').appendChild(d);
+  d.scrollIntoView({ block: 'nearest' });
+}
+$('form').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const mensaje = $('mensaje').value.trim();
+  if (!mensaje) return;
+  agregar(mensaje, 'yo');
+  $('enviar').disabled = true;
+  const control = new AbortController();
+  const reloj = setTimeout(() => control.abort(), 150000);
+  try {
+    const r = await fetch($('url').value, {
+      method: 'POST', signal: control.signal,
+      headers: { 'Content-Type': 'application/json', 'X-API-KEY': $('key').value },
+      body: JSON.stringify({ usuario: $('usuario').value, email: $('email').value, mensaje, sessionId })
+    });
+    if (r.status === 401 || r.status === 403) throw new Error('La API Key no es correcta.');
+    const data = await r.json().catch(() => null);
+    if (!data || !data.respuesta) throw new Error('El asistente no pudo responder (código ' + r.status + ').');
+    const meta = [data.accion, data.fuentes?.length ? 'fuentes: ' + data.fuentes.join(', ') : '', data.ticket].filter(Boolean).join(' · ');
+    agregar(data.respuesta, '', meta);
+    $('mensaje').value = '';
+  } catch (e) {
+    agregar(e.name === 'AbortError' ? 'El asistente tardó demasiado. Intentá de nuevo.'
+      : e.message === 'Failed to fetch' ? 'No hay conexión con n8n. Revisá que esté encendido y que el workflow esté publicado.'
+      : e.message);
+  } finally {
+    clearTimeout(reloj);
+    $('enviar').disabled = false;
+  }
+});
+</script>
+</body>
+</html>
